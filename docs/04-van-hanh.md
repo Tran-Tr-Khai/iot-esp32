@@ -46,7 +46,7 @@ Nếu IP trống, ghi lại ID, line và thời điểm. Khi cần IT tra DHCP, 
 | `result=-1` / `-3` | Mở TCP thất bại / chờ phản hồi quá hạn |
 | HTTP 4xx / 5xx | Kiểm tra ID và nội dung gửi / kiểm tra log dịch vụ |
 | HTTP 200 | Đối chiếu `update_time` đúng ID |
-| `NaN -> stopped` | Kiểm tra PZEM và đường UART khi máy thực tế vẫn chạy |
+| `NaN 3/3, reporting paused` | Kiểm tra PZEM và đường UART khi máy thực tế vẫn chạy |
 
 Với code cũ, dòng `Check connect: 0.0.0.0, 1` nghĩa là có link nhưng IP trống. Giá trị cuối 0 là chưa xác định link, 2 là mất link.
 

@@ -17,12 +17,14 @@ Các thời gian dưới đây lấy từ code hoặc tính theo giao thức. Th
 ## 1. Câu lệnh này chạy ở đâu?
 
 ```cpp
-if (!networkReady()) return;
-const char *state = machineStatus();
-reportStatus(state);
+const bool connected = networkReady();
+Sample sample;
+if (!xQueuePeek(latest, &sample, 0)) return;
+// ...
+if (connected && sample.state) reportStatus(sample.state);
 ```
 
-Trong `.ino`, `networkReady()` gọi `network.update(mac)`. Mở [NetworkManager.h](../PzemReconnect/NetworkManager.h) để theo dõi các lệnh SPI và DHCP. Khi hàm trả về true, luồng xử lý tiếp tục đọc PZEM và xét gửi HTTP trong `.ino`.
+Trong `.ino`, `networkReady()` gọi `network.update(mac)`. Mở [NetworkManager.h](../PzemReconnect/NetworkManager.h) để theo dõi các lệnh SPI và DHCP. Tác vụ sampleTask đọc PZEM riêng, còn loop xử lý mạng và lưu lịch sử.
 
 ```mermaid
 sequenceDiagram
@@ -48,7 +50,7 @@ sequenceDiagram
     end
 ```
 
-**Một điểm rẽ có hai hệ quả.** Khi `networkReady()` trả về false, ESP32 bỏ qua cả đọc dòng và gửi dữ liệu. Khi mạng sẵn sàng nhưng HTTP đang chờ thử lại, bo vẫn gọi `machineStatus()` trước khi vào `reportStatus()`.
+Khi mạng chưa sẵn sàng, sampleTask vẫn đọc cảm biến. Xem [gửi bù](07-trang-thai.md).
 
 ## 2. Bật nguồn · thứ gì thực sự thay đổi?
 
@@ -111,7 +113,7 @@ const float current = pzem.current();
 ### Vì sao đúng 100 mA lại có thể thành running?
 
 ```cpp
-return !isnan(current) && current > RUNNING_THRESHOLD_A ? "running" : "stopped";
+return current > RUNNING_THRESHOLD_A ? "running" : "stopped";
 ```
 
 `current` là `float` 32 bit. Trong `Config.h`, `RUNNING_THRESHOLD_A` có giá trị `0.1` và kiểu `double` 64 bit trong bản biên dịch này. Khi so sánh, C++ mở rộng giá trị đã làm tròn của `current` sang double. Giá trị 0,1 lưu dưới dạng float xấp xỉ **0,10000000149**, lớn hơn hằng double trong biểu thức.
@@ -121,11 +123,11 @@ return !isnan(current) && current > RUNNING_THRESHOLD_A ? "running" : "stopped";
 | 99 mA | stopped | stopped |
 | 100 mA | **running** | **stopped** |
 | 101 mA | running | running |
-| Lỗi đọc → NaN | stopped | stopped |
+| Lỗi đọc → NaN | Không gửi | Không gửi |
 
 Đã kiểm tra các phép so sánh 99, 100 và 101 mA bằng trình biên dịch ESP32 với cờ C++ của dự án. Đây là kết quả tính toán, chưa bao gồm sai số cảm biến. Đổi hậu tố `f` chỉ giải quyết điểm bằng ngưỡng. Nếu dòng dao động quanh ngưỡng, cần đo mẫu khi máy thực sự chạy và dừng trước khi chọn hai ngưỡng riêng.
 
-**Rủi ro dữ liệu** · Khi thiếu phản hồi hoặc CRC sai, thư viện có thể trả `NaN`. Code in cảnh báo rồi báo `stopped`. Server vẫn có thể trả HTTP 200 cho trạng thái này. Nếu dashboard đỏ dù máy đang chạy, kiểm tra log `[PZEM]` trước khi quy lỗi cho Ethernet.
+**Rủi ro dữ liệu** · Khi thiếu phản hồi hoặc CRC sai, thư viện có thể trả `NaN`. Bo ngừng gửi ngay từ mẫu lỗi đầu tiên, tiếp tục đọc và gửi lại khi có trạng thái hợp lệ, theo lịch thử lại HTTP nếu đang chờ.
 
 Tra cứu · [Mã thư viện PZEM, tìm updateValues và receive](https://github.com/mandulaj/PZEM-004T-v30/blob/master/src/PZEM004Tv30.cpp)
 
@@ -222,7 +224,7 @@ Máy dừng thật trong khoảng giữa hai lần đọc. Ngay cả khi POST nh
 | Cách chờ | Trong lúc chờ |
 |---|---|
 | `delay(10)` trong `loop()` | Tác vụ Arduino tạm nghỉ, các tác vụ khác có thể chạy. |
-| So `millis()` với `dhcpWait` | Hàm trả về sớm. Bo vẫn kiểm tra link nhưng bỏ qua PZEM trong lúc chờ DHCP. |
+| So `millis()` với `dhcpWait` | Hàm trả về sớm. Tác vụ riêng vẫn đọc PZEM trong lúc chờ DHCP. |
 | So `millis()` với `httpWait` | Khi mạng sẵn sàng, đã đọc trạng thái trước khi kiểm tra thời gian chờ gửi. |
 | Đang trong `Ethernet.begin()` hoặc đọc phản hồi HTTP | Tác vụ hiện tại chờ thư viện trả về. Các tác vụ khác chạy được tùy cách thư viện chờ. |
 

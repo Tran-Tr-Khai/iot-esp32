@@ -5,6 +5,7 @@
 constexpr char SERVER_HOST[] = "192.168.100.10";
 constexpr uint16_t SERVER_PORT = 5001;
 constexpr char SENSOR_PATH[] = "/sensor";
+constexpr char HISTORY_PATH[] = "/sensor-history";
 constexpr uint32_t CHECK_INTERVAL_MS = 1000;
 constexpr uint32_t HEARTBEAT_MS = 30000;
 constexpr uint16_t TCP_TIMEOUT_MS = 2500;

@@ -7,18 +7,20 @@ Mở [PzemReconnect.ino](../PzemReconnect/PzemReconnect.ino) cạnh tài liệu 
 ## 1. Ba bước trong loop()
 
 ```cpp
-if (!networkReady()) return;
-const char *state = machineStatus();
-reportStatus(state);
+const bool connected = networkReady();
+Sample sample;
+if (!xQueuePeek(latest, &sample, 0)) return;
+// ...
+if (connected && sample.state) reportStatus(sample.state);
 ```
 
 | Thứ tự | Hàm | Câu hỏi |
 |---|---|---|
-| 1 | `networkReady()` | Đường LAN và IP đã sẵn sàng chưa? Nếu trả về `false`, bỏ qua hai bước sau. |
+| 1 | `networkReady()` | Đường LAN và IP đã sẵn sàng chưa? Nếu mất mạng, tiếp tục ghi nhận thay đổi. |
 | 2 | `machineStatus()` | Máy đang chạy, dừng hay chuyển đổi? |
 | 3 | `reportStatus()` | Cần gửi ngay hay chờ? Nếu cần gửi, gọi `sendStatus()`. |
 
-**Điểm cần nhớ khi xem lịch sử máy** · Trong lúc chờ DHCP, bo bỏ qua cả việc đọc PZEM. Khi đã có IP nhưng đang chờ thử lại HTTP, bo vẫn đọc trạng thái và chỉ gửi giá trị mới nhất khi đến hạn.
+**Điểm cần nhớ khi xem lịch sử máy** · Tác vụ sampleTask đọc PZEM độc lập cả khi chờ DHCP. Khi đã có IP nhưng đang chờ thử lại HTTP, bo vẫn đọc trạng thái và chỉ gửi giá trị mới nhất khi đến hạn.
 
 ```mermaid
 flowchart TD
@@ -26,9 +28,10 @@ flowchart TD
     B -->|Chưa đủ 1 giây| B
     B -->|Đến lượt| C["Đặt lại hẹn giờ 90 giây"]
     C --> D{"networkReady()"}
-    D -->|false| B
-    D -->|true| E["machineStatus()"]
-    E --> F{"reportStatus() cần gửi?"}
+    D -->|false| Q[Ghi sự kiện chờ đồng bộ] --> B
+    D -->|true| E["Lấy mẫu mới nhất từ sampleTask"]
+    E -->|NaN| B
+    E -->|Có trạng thái| F{"reportStatus() cần gửi?"}
     F -->|Chờ| B
     F -->|Gửi| G["sendStatus() trả mã kết quả"]
     G -->|200| H["Ghi nhớ trạng thái đã nhận"]
@@ -83,7 +86,7 @@ Khi link vẫn ON, lệnh `Ethernet.maintain()` kiểm tra thời hạn. Mã 0 n
 
 ## 4. Khi nào một lần đọc trở thành bản tin?
 
-`machineStatus()` ưu tiên GPIO 22 HIGH → `changeover`. Nếu chân LOW, hàm đọc dòng điện. Điều kiện `current > RUNNING_THRESHOLD_A` đúng thì báo `running`, còn lại báo `stopped`. Mẫu 100 mA có thể thỏa điều kiện do [cách làm tròn ở chương 06](06-tu-code-den-phan-cung.md). Lỗi `NaN` cũng cho kết quả `stopped` và in cảnh báo.
+`machineStatus()` ưu tiên GPIO 22 HIGH → `changeover`. Nếu chân LOW, hàm đọc dòng điện. Điều kiện `current > RUNNING_THRESHOLD_A` đúng thì báo `running`, còn lại báo `stopped`. Mẫu 100 mA có thể thỏa điều kiện do [cách làm tròn ở chương 06](06-tu-code-den-phan-cung.md). Khi gặp `NaN`, hàm trả về `nullptr` nên vòng lặp bỏ qua gửi.
 
 Hai điều kiện đầu của `reportStatus()` có thể kết thúc hàm sớm.
 
@@ -142,7 +145,7 @@ Bộ đếm TCP dừng ở 6 để hạn chế việc cả xưởng liên tục 
 
 | Câu hỏi | Hàm nên mở | Kết quả cần tìm |
 |---|---|---|
-| Đèn LAN sáng mà chưa có IP, PZEM có được đọc không? | `loop()` | Chưa, vì `networkReady()` trả về false. |
+| Đèn LAN sáng mà chưa có IP, PZEM có được đọc không? | `loop()` | Có, trong sampleTask. |
 | Server trả 503 sáu lần có xin lại IP không? | `reportStatus()` | Không. Chỉ lỗi mở TCP -1 mới tăng bộ đếm này. |
 | Rút cáp rồi cắm lại, máy vẫn chạy, có phải đợi đủ 30 giây sau khi nhận IP? | `networkReady()` | Không. Nhận IP thành công sẽ đặt cờ gửi ngay. |
 
